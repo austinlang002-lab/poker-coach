@@ -1,6 +1,19 @@
 # Hold'em Coach
 
-A 6-max No-Limit Hold'em trainer (5/10 blinds, 600-chip stacks) against 5 computer opponents. Every hand is recorded and each of your decisions is graded Good / Questionable / Mistake with a short explanation and the best play.
+A 6-max No-Limit Hold'em cash-game trainer against 5 computer opponents. Every hand is recorded and each of your decisions is graded Good / Questionable / Mistake with a short explanation and the best play.
+
+## Table levels
+Pick a level when you start a new game. Everyone buys in for 100 big blinds.
+
+| Level | Blinds | Buy-in | Opponents |
+|---|---|---|---|
+| Easy | $0.50/$1 | $100 | Loose and passive: lots of limping and calling, very few bluffs |
+| Medium | $2/$5 | $500 | Tight players and loose callers, plus one or two aggressive regulars |
+| Hard | $5/$10 | $1,000 | Solid, aggressive regulars with a few human leaks |
+
+Coaching adjusts to the level (opponent ranges, open sizes, value betting vs bluffing). Hand history and stats are kept separately for each level; hands saved before levels existed count as Hard.
+
+Busted opponents sit out 1–3 hands, then buy back in. If you bust, tap Rebuy.
 
 **Play:** https://austinlang002-lab.github.io/poker-coach/
 

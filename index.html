@@ -63,6 +63,7 @@ button{font-family:inherit;cursor:pointer;border:0;color:inherit}
   box-shadow:0 0 0 9px #3a2416,0 0 0 11px #c8932a,0 0 0 15px #22140b,0 18px 40px rgba(0,0,0,.6),inset 0 0 40px rgba(0,0,0,.45)}
 .felt:after{content:'';position:absolute;inset:16px;border-radius:999px;border:2px solid rgba(255,255,255,.07)}
 .felt .brand{position:absolute;left:0;right:0;top:63%;text-align:center;font-family:'Barlow Condensed';font-weight:800;font-size:15px;letter-spacing:3px;color:rgba(255,255,255,.12)}
+.felt .brand small{display:block;font-size:12px;letter-spacing:2px;margin-top:2px}
 .center{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:2}
 .pot{font-family:'Barlow Condensed';font-weight:700;font-size:16px;background:rgba(0,0,0,.45);padding:3px 12px;border-radius:12px;color:#fff;display:flex;align-items:center;gap:6px}
 .board{display:flex;gap:4px;min-height:58px}
@@ -207,6 +208,13 @@ h3{font-family:'Barlow Condensed';font-weight:700;font-size:17px;letter-spacing:
 .menu.open{display:block}
 .menu button{display:block;width:100%;text-align:left;padding:12px 14px;background:none;font-size:14px;font-weight:600;border-bottom:1px solid var(--line)}
 .menu .info{padding:10px 14px;font-size:12px;color:var(--muted)}
+.lvbtn{display:block;width:100%;text-align:left;margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+.lvbtn.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.lvbtn .t{display:block;font-family:'Barlow Condensed';font-weight:800;font-size:20px;color:#fff}
+.lvbtn .t b{color:var(--gold);margin-left:4px}
+.lvbtn .s{display:block;font-size:12px;color:#cfc4dc;margin-top:2px;line-height:1.35}
+.lvtabs{display:flex;gap:6px;margin-bottom:10px}
+.lvtabs .tab{height:32px;font-size:13px}
 .toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:8px 14px;border-radius:10px;font-size:13px;z-index:70;display:none}
 @media (max-height:640px){.av{width:46px;height:46px;font-size:19px}.card{width:34px;height:48px}.card .r{font-size:19px}.card .s{font-size:17px}.abtn{height:52px}.controls{min-height:120px}}
 </style>
@@ -219,7 +227,7 @@ h3{font-family:'Barlow Condensed';font-weight:700;font-size:17px;letter-spacing:
     <button class="tbtn icon" id="btnMenu" aria-label="Menu">⋯</button>
   </div>
   <div class="table-area" id="tableArea">
-    <div class="felt"><div class="brand">HOLD'EM COACH</div></div>
+    <div class="felt"><div class="brand" id="brand">HOLD'EM COACH</div></div>
     <div class="center"><div class="pot" id="pot"></div><div class="board" id="board"></div><div class="feed" id="feed"></div></div>
     <div id="seats"></div>
     <button class="myhand" id="myHand" style="display:none"></button>
@@ -401,7 +409,7 @@ function equity(hero, board, opps, iters) {
           const p = PCT[a * 52 + b];
           if (p > o.hi || p < (o.lo || 0)) continue;
           if (o.aggr && board.length) {
-            const acc = o.aggr >= 2 ? 0.2 : 0.45;
+            const acc = o.read ? o.read[o.aggr >= 2 ? 0 : 1] : (o.aggr >= 2 ? 0.2 : 0.45);
             if (!connects(cand, board) && Math.random() > acc) continue;
           }
         }
@@ -436,26 +444,74 @@ function posLabels(order) { // order: active seat ids starting at button
   return out;
 }
 
+// Player types. open = open-raise size in bb; limp = how often a playable hand limps instead of raising;
+// fold3 = extra folding when re-raised after opening; sizeAware = folds more vs big raises;
+// sticky: 1 = won't fold top pair to normal bets, 2 = calls down with any pair; chase = calls draws without the odds;
+// riverBluff scales river bluffs; scare = extra bluffs on scary turn cards; donk = small "blocking" bets with medium hands.
 const STYLES = {
-  TAG: { label: 'Tight-aggressive', openMul: 1.0, threeMul: 1.2, callMul: 0.9, aggr: 0.65, bluff: 0.15, callAdj: 0, limper: false, complete: 0.3 },
-  LAG: { label: 'Loose-aggressive', openMul: 1.6, threeMul: 2.0, callMul: 1.2, aggr: 0.8, bluff: 0.3, callAdj: 0.03, limper: false, complete: 0.45 },
-  STATION: { label: 'Calling station', openMul: 1.3, threeMul: 0.6, callMul: 2.6, aggr: 0.25, bluff: 0.05, callAdj: 0.12, limper: true, complete: 0.7 },
-  NIT: { label: 'Tight-passive', openMul: 0.6, threeMul: 0.7, callMul: 0.6, aggr: 0.45, bluff: 0.04, callAdj: -0.06, limper: false, complete: 0.15 },
+  FISH: { label: 'Recreational', openMul: 2.0, limp: 0.65, open: [4, 6], threeMul: 0.4, callMul: 3.0, fold3: 0.1, sizeAware: 0, aggr: 0.2, bluff: 0.04, cbet: 0.35, riverBluff: 0.2, scare: 0, callAdj: 0.12, sticky: 2, chase: 0.9, complete: 0.8, donk: 0.25 },
+  STATION: { label: 'Calling station', openMul: 1.5, limp: 0.5, open: [3, 5], threeMul: 0.5, callMul: 2.6, fold3: 0.1, sizeAware: 0, aggr: 0.25, bluff: 0.03, cbet: 0.4, riverBluff: 0.2, scare: 0, callAdj: 0.14, sticky: 2, chase: 0.8, complete: 0.7, donk: 0.15 },
+  MANIAC: { label: 'Maniac', openMul: 2.6, limp: 0.05, open: [5, 8], threeMul: 2.8, callMul: 1.8, fold3: 0.05, sizeAware: 0, aggr: 0.85, bluff: 0.35, cbet: 0.85, riverBluff: 0.8, scare: 0.2, callAdj: 0.06, sticky: 1, chase: 0.6, complete: 0.5, donk: 0.3 },
+  NIT: { label: 'Nit', openMul: 0.6, limp: 0.15, open: [3, 5], threeMul: 0.7, callMul: 0.6, fold3: 0.5, sizeAware: 0.5, aggr: 0.45, bluff: 0.03, cbet: 0.45, riverBluff: 0.2, scare: 0, callAdj: -0.06, sticky: 0, chase: 0.2, complete: 0.15, donk: 0 },
+  REC: { label: 'Live regular', openMul: 1.2, limp: 0.12, open: [4, 6], threeMul: 0.9, callMul: 1.5, fold3: 0.3, sizeAware: 0.3, aggr: 0.5, bluff: 0.1, cbet: 0.6, riverBluff: 0.35, scare: 0.1, callAdj: 0.05, sticky: 1, chase: 0.5, complete: 0.4, donk: 0.05 },
+  TAG: { label: 'Tight-aggressive', openMul: 1.0, limp: 0, open: [2.5, 3], threeMul: 1.3, callMul: 0.9, fold3: 0.35, sizeAware: 1, aggr: 0.65, bluff: 0.15, cbet: 0.65, riverBluff: 0.8, scare: 0.25, callAdj: 0, sticky: 0, chase: 0.3, complete: 0.3, donk: 0 },
+  LAG: { label: 'Loose-aggressive', openMul: 1.6, limp: 0, open: [2.2, 2.8], threeMul: 2.0, callMul: 1.2, fold3: 0.25, sizeAware: 1, aggr: 0.8, bluff: 0.28, cbet: 0.75, riverBluff: 1.0, scare: 0.4, callAdj: 0.03, sticky: 0, chase: 0.4, complete: 0.45, donk: 0 },
 };
+
+// Table levels. Chips are counted in units of `unit` dollars, so every level is 10 units per big blind and 100 bb deep.
+// ranges: likely holdings (hand percentiles) after each preflop action, used by the coach's equity math.
+// read: how much a postflop bet narrows a player's range (share of non-connecting hands kept; [after 2+ bets, after 1]).
+const LEVELS = {
+  easy: {
+    key: 'easy', name: 'Easy', stakes: '$0.50/$1', unit: 0.1, sb: 5, bb: 10, stack: 1000,
+    blurb: 'Loose, passive players. Lots of limping and calling, very few bluffs.',
+    pool: ['FISH', 'FISH', 'STATION', 'NIT'], extra: ['FISH', 'STATION', 'MANIAC'],
+    ranges: { limp: [0.03, 0.85], call1: [0.02, 0.5], callBB: [0.02, 0.7], call2: [0.01, 0.12], raise: [[0, 0.4], [0, 0.04], [0, 0.02]] },
+    coach: { openBB: 4, openW: 1.4, callAdj1: 0.05, call3Mul: 0.6, shoveCall: 1.8, read: [0.1, 0.25], valueE: 0.5, missE: 0.62, betFrac: 0.75, bluff: 'low',
+      sizeNote: 'At this level players call almost any open, so raise bigger: about 4 bb plus 1 bb per limper.',
+      bigBet: 'At $0.50/$1, big bets and raises are almost always strong hands.',
+      bluffNote: 'Players at $0.50/$1 rarely fold. Bluff less and value bet more.',
+      valueNote: 'Players at this level call too much, so bet bigger with your good hands.' },
+  },
+  medium: {
+    key: 'medium', name: 'Medium', stakes: '$2/$5', unit: 0.5, sb: 4, bb: 10, stack: 1000,
+    blurb: 'Mix of tight players and loose callers, plus one or two aggressive regulars.',
+    pool: ['NIT', 'REC', 'STATION', 'TAG'], extra: ['REC', 'LAG', 'FISH'],
+    ranges: { limp: [0.05, 0.75], call1: [0.03, 0.4], callBB: [0.03, 0.6], call2: [0.02, 0.12], raise: [[0, 0.33], [0, 0.06], [0, 0.03]] },
+    coach: { openBB: 3.5, openW: 1.2, callAdj1: 0.03, call3Mul: 0.8, shoveCall: 1.3, read: [0.15, 0.38], valueE: 0.53, missE: 0.68, betFrac: 0.66, bluff: 'mid',
+      sizeNote: 'At $2/$5, opens of 3–4 bb (plus 1 bb per limper) are standard.',
+      bigBet: 'At $2/$5, river raises and big bets lean strongly toward value.',
+      bluffNote: 'Players at $2/$5 call rivers too often. Bluff rarely.',
+      valueNote: 'Players at this level overvalue top pair, so bet your strong hands.' },
+  },
+  hard: {
+    key: 'hard', name: 'Hard', stakes: '$5/$10', unit: 1, sb: 5, bb: 10, stack: 1000,
+    blurb: 'Solid, aggressive regulars who re-raise and bluff, with a few human leaks.',
+    pool: ['TAG', 'TAG', 'LAG', 'REC'], extra: ['TAG', 'LAG', 'NIT'],
+    ranges: { limp: [0.08, 0.7], call1: [0.03, 0.3], callBB: [0.03, 0.5], call2: [0.02, 0.12], raise: [[0, 0.30], [0, 0.08], [0, 0.035]] },
+    coach: { openBB: 2.5, openW: 1.0, callAdj1: 0, call3Mul: 1, shoveCall: 1, read: [0.2, 0.45], valueE: 0.55, missE: 0.72, betFrac: 0.6, bluff: 'std',
+      sizeNote: '', bigBet: '', bluffNote: '', valueNote: '' },
+  },
+};
+const lvOf = k => LEVELS[k] || LEVELS.hard; // hands saved before levels existed were 5/10 games → Hard
+function money(v, unit) {
+  const d = Math.round(v * (unit || 1) * 100) / 100;
+  return '$' + (Number.isInteger(d) ? d.toLocaleString('en-US') : d.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+}
 const BOT_NAMES = ['LuckyAce', 'RiverRat', 'ChipQueen', 'Maverick', 'NightOwl', 'Tex', 'Dutch', 'SharkBait', 'Vegas Vic', 'Lady Luck', 'Rounder', 'BigSlick', 'Duchess', 'Cowboy', 'Mona'];
 
 function newGame(cfg) {
   const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
-  const styleKeys = ['TAG', 'LAG', 'STATION', 'NIT', ['TAG', 'LAG', 'STATION', 'NIT'][Math.floor(Math.random() * 4)]].sort(() => Math.random() - 0.5);
+  const styleKeys = cfg.pool.concat(cfg.extra[Math.floor(Math.random() * cfg.extra.length)]).sort(() => Math.random() - 0.5);
   const players = [];
   for (let i = 0; i < 6; i++) {
     players.push({
       id: i, isHero: i === 0, name: i === 0 ? 'You' : names[i - 1], style: i === 0 ? null : styleKeys[i - 1],
-      stack: cfg.stack, out: false, cards: [], folded: true, allIn: false, bet: 0, totalIn: 0, inHand: false,
+      stack: cfg.stack, out: false, sitOut: 0, cards: [], folded: true, allIn: false, bet: 0, totalIn: 0, inHand: false,
       needs: false, last: null, range: [0, 1], aggr: 0,
     });
   }
-  return { cfg, players, button: Math.floor(Math.random() * 6), handNum: 0, board: [], street: 'idle', bb: cfg.bb, sb: cfg.sb };
+  return { cfg, players, button: Math.floor(Math.random() * 6), handNum: 0, board: [], street: 'idle', bb: cfg.bb, sb: cfg.sb, rebuys: [] };
 }
 
 function nextSeat(G, from, pred) {
@@ -464,8 +520,17 @@ function nextSeat(G, from, pred) {
 }
 
 function startHand(G) {
+  // Busted computer players sit out 1–3 hands, then always buy back in for the full stack.
+  G.rebuys = [];
   for (const p of G.players) {
-    if (!p.isHero && !p.out && p.stack <= 0) p.out = true;
+    if (p.isHero) continue;
+    if (p.out) { if (--p.sitOut <= 0) { p.out = false; p.sitOut = 0; p.stack = G.cfg.stack; G.rebuys.push(p.id); } }
+    else if (p.stack <= 0) { p.out = true; p.sitOut = 1 + Math.floor(Math.random() * 3); }
+  }
+  if (G.players.filter(p => !p.out && p.stack > 0).length < 2) { // everyone else busted at once: bring them back now
+    for (const p of G.players) if (!p.isHero && p.out) { p.out = false; p.sitOut = 0; p.stack = G.cfg.stack; G.rebuys.push(p.id); }
+  }
+  for (const p of G.players) {
     Object.assign(p, { cards: [], folded: true, allIn: false, bet: 0, totalIn: 0, inHand: false, needs: false, last: null, range: [0, 1], aggr: 0, startStack: p.stack, pos: null, shown: false });
   }
   const seated = G.players.filter(p => !p.out && p.stack > 0);
@@ -546,12 +611,13 @@ function updateRange(G, p, a, lvl) {
   if (a === 'fold') return;
   const isBB = p.id === G.bbSeat;
   const raised = G.raiseCount > lvl;
-  if (raised) p.range = [[0, 0.30], [0, 0.08], [0, 0.035]][Math.min(lvl, 2)] || [0, 0.02];
+  const R = G.cfg.ranges;
+  if (raised) p.range = R.raise[Math.min(lvl, 2)];
   else if (a === 'check') p.range = [0.06, 1];
   else { // call / limp
-    if (lvl === 0) p.range = [0.08, 0.7];
-    else if (lvl === 1) p.range = isBB ? [0.03, 0.5] : [0.03, 0.3];
-    else if (lvl === 2) p.range = [0.02, 0.12];
+    if (lvl === 0) p.range = R.limp;
+    else if (lvl === 1) p.range = isBB ? R.callBB : R.call1;
+    else if (lvl === 2) p.range = R.call2;
     else p.range = [0, 0.05];
   }
 }
@@ -620,60 +686,96 @@ function botDecide(G) {
     if (t >= L.maxTo * 0.7) t = L.maxTo;
     return { type: 'raise', to: t };
   };
+  const rnd = (a, b) => a + Math.random() * (b - a);
   if (G.street === 'preflop') {
     const pct = handPct(p.cards), lvl = G.raiseCount;
+    const openTo = () => bb * (rnd(st.open[0], st.open[1]) + G.limpers);
     if (lvl === 0) {
-      const T = (OPEN_PCT[p.pos] || 0.2) * st.openMul * jit;
-      if (L.canCheck) { // BB option
-        if (pct <= 0.1 * st.openMul * jit && L.canRaise) return raiseTo(bb * (3 + G.limpers));
+      const T = Math.min(0.85, (OPEN_PCT[p.pos] || 0.2) * st.openMul * jit);
+      if (L.canCheck) { // BB option: passive players rarely raise limpers
+        if (pct <= 0.1 * Math.min(st.openMul, 1.5) * jit * (st.limp >= 0.3 ? 0.4 : 1) && L.canRaise) return raiseTo(openTo() + bb);
         return { type: 'check' };
       }
       if (pct <= T && L.canRaise) {
-        if (st.limper && Math.random() < 0.45) return { type: 'call' };
-        return raiseTo(bb * (2.5 + G.limpers));
+        if (Math.random() < st.limp * (pct <= 0.03 ? 0.4 : 1)) return { type: 'call' }; // limp, sometimes even with big pairs
+        return raiseTo(openTo());
       }
       if (p.pos === 'SB' && pct <= st.complete * jit) return { type: 'call' };
-      if (st.limper && pct <= T * 1.6) return { type: 'call' };
+      if (st.limp >= 0.3 && pct <= Math.min(0.9, T * 1.6)) return { type: 'call' };
       return { type: 'fold' };
     }
+    const mine = G.log.filter(e => e.st === 'P' && e.id === p.id);
     const T3 = [0, 0.05, 0.025, 0.012][Math.min(lvl, 3)] * st.threeMul * jit;
-    const Tc = [0, 0.16, 0.07, 0.03][Math.min(lvl, 3)] * st.callMul * jit * (p.pos === 'BB' ? 1.6 : 1);
+    let Tc = [0, 0.16, 0.07, 0.03][Math.min(lvl, 3)] * st.callMul * jit * (p.pos === 'BB' ? 1.6 : 1);
+    if (lvl === 1 && mine.some(e => e.a === 'call')) Tc *= 1 + st.limp * 2; // limp-call
+    if (lvl >= 2 && mine.some(e => e.a === 'raise' || e.a === 'allin')) Tc *= 1 - st.fold3; // folds too much to re-raises
+    const sizeBB = G.currentBet / bb;
+    if (lvl === 1 && sizeBB > 3.5) Tc *= 1 - 0.3 * st.sizeAware * Math.min(1, (sizeBB - 3.5) / 3);
+    Tc = Math.min(Tc, 0.85);
     const commit = L.toCall >= 0.4 * p.stack;
-    if (pct <= T3 && L.canRaise) return raiseTo(lvl === 1 ? G.currentBet * 3 : G.currentBet * 2.3);
-    if (commit) return pct <= Math.max(T3 * 1.5, Tc * 0.45) ? { type: 'call' } : { type: 'fold' };
+    if (pct <= T3 && L.canRaise) return raiseTo(lvl === 1 ? G.currentBet * (st.aggr < 0.4 ? 3.5 : 3) : G.currentBet * 2.3);
+    if (commit) return pct <= Math.max(T3 * 1.5, Tc * (st.sticky >= 2 ? 0.7 : 0.45)) ? { type: 'call' } : { type: 'fold' };
     if (pct <= Tc) return { type: 'call' };
     return L.canCheck ? { type: 'check' } : { type: 'fold' };
   }
   // postflop
   const nOpp = livePlayers(G).length - 1;
   const E = equity(p.cards, G.board, Array.from({ length: nOpp }, () => ({ lo: 0, hi: 1 })), 220);
+  const river = G.street === 'river';
+  const hsc = evalHand(p.cards.concat(G.board)), hcat = catOf(hsc);
+  const bcat = G.board.length >= 5 ? catOf(evalHand(G.board)) : boardCat(G.board);
+  const boardTop = Math.max(...G.board.map(rankOf));
+  const anyPair = hcat > bcat && hcat >= 1;
+  const topPair = anyPair && (hcat >= 2 || kick(hsc, 0) >= boardTop);
+  const draw = hasDraw(p.cards, G.board);
   if (L.toCall > 0) {
     const bettor = G.players.filter(o => o !== p && o.inHand && !o.folded).reduce((m, o) => Math.max(m, o.aggr), 0);
-    const Ea = E - 0.05 * Math.min(bettor, 2) - 0.05 * Math.min(L.toCall / Math.max(pot - L.toCall, 1), 1);
+    const frac = L.toCall / Math.max(pot - L.toCall, 1); // bet size vs the pot before it
+    const Ea = E - 0.05 * Math.min(bettor, 2) - 0.05 * Math.min(frac, 1);
     const need = L.callAmt / (pot + L.callAmt);
     if (Ea > 0.72 && L.canRaise && Math.random() < st.aggr) return raiseTo(G.currentBet + Math.max(G.minRaise, 0.75 * (pot + L.toCall)));
     if (Ea + st.callAdj >= need) return { type: 'call' };
-    if (L.canRaise && G.street !== 'river' && Math.random() < st.bluff * 0.2) return raiseTo(G.currentBet * 2.6);
+    // human leaks: can't fold top pair, call down light, chase draws
+    if (st.sticky >= 2 && topPair) return { type: 'call' };
+    if (st.sticky >= 2 && anyPair && frac <= (river ? 0.6 : 0.85)) return { type: 'call' };
+    if (st.sticky >= 1 && topPair && frac <= 1.0 && L.callAmt < 0.5 * p.stack) return { type: 'call' };
+    if (draw && !river && frac <= 1.0 && Math.random() < st.chase) return { type: 'call' };
+    if (L.canRaise && !river && Math.random() < st.bluff * 0.2) return raiseTo(G.currentBet * 2.6);
     return { type: 'fold' };
   }
+  if (!L.canRaise) return { type: 'check' };
   const isPfa = G.pfa === p.id;
-  if (E > 0.62 && L.canRaise && Math.random() < st.aggr + 0.2) return raiseTo(pot * (0.5 + Math.random() * 0.3));
-  if (L.canRaise && E < 0.45 && Math.random() < st.bluff + (isPfa && G.street === 'flop' ? st.aggr * 0.5 : 0)) return raiseTo(pot * 0.5);
-  if (E > 0.5 && L.canRaise && Math.random() < st.aggr * 0.5) return raiseTo(pot * 0.5);
+  const passive = st.aggr < 0.4;
+  if (E > 0.62 && Math.random() < st.aggr + 0.2) return raiseTo(pot * (passive ? rnd(0.6, 1.0) : rnd(0.5, 0.8))); // value: passive players bet big with big hands
+  if (G.street === 'flop' && isPfa && Math.random() < st.cbet * (nOpp === 1 ? 1 : 0.5)) return raiseTo(pot * (st.aggr >= 0.6 ? rnd(0.33, 0.5) : rnd(0.5, 0.66)));
+  if (E < 0.45) {
+    const scary = G.street === 'turn' && scareCard(G.board);
+    const b = st.bluff * (river ? st.riverBluff : 1) + (scary ? st.scare : 0);
+    if (Math.random() < b) return raiseTo(pot * rnd(0.5, 0.75));
+  }
+  if (E > 0.45 && Math.random() < st.donk) return raiseTo(pot * 0.3); // small "blocking" bet with a medium hand
+  if (E > 0.5 && Math.random() < st.aggr * 0.5) return raiseTo(pot * 0.5);
   return { type: 'check' };
+}
+// Turn card that changes the board: a new A/K overcard or a third card of one suit.
+function scareCard(board) {
+  if (board.length !== 4) return false;
+  const t = board[3], flop = board.slice(0, 3);
+  if (rankOf(t) >= 13 && flop.every(c => rankOf(c) < rankOf(t))) return true;
+  return flop.filter(c => suitOf(c) === suitOf(t)).length === 2;
 }
 
 // ---------- Hero decision snapshot ----------
 function heroSnapshot(G) {
   const p = G.players[G.toAct], L = legal(G, p);
-  const opps = G.players.filter(o => o !== p && o.inHand && !o.folded).map(o => ({ lo: o.range[0], hi: o.range[1], aggr: o.aggr, name: o.name, pos: o.pos, stack: o.stack, bet: o.bet }));
+  const opps = G.players.filter(o => o !== p && o.inHand && !o.folded).map(o => ({ lo: o.range[0], hi: o.range[1], aggr: o.aggr, read: G.cfg.coach.read, name: o.name, pos: o.pos, stack: o.stack, bet: o.bet }));
   // IP: hero last to act postflop among live players
   const liveOrder = G.order.slice(1).concat(G.order[0]).filter(id => { const o = G.players[id]; return o.inHand && !o.folded; });
   return {
     street: G.street, board: G.board.slice(), hole: p.cards.slice(), pot: potTotal(G), toCall: L.callAmt, stack: p.stack, bet: p.bet,
     currentBet: G.currentBet, minRaise: G.minRaise, pos: p.pos, lvl: G.raiseCount, limpers: G.limpers, isBB: p.id === G.bbSeat,
     pfa: G.pfa === p.id, ip: liveOrder[liveOrder.length - 1] === p.id, opps, n: G.order.length, bb: G.bb,
-    raiserPos: G.pfa != null ? G.players[G.pfa].pos : null,
+    raiserPos: G.pfa != null ? G.players[G.pfa].pos : null, lv: G.cfg.key, unit: G.cfg.unit,
   };
 }
 
@@ -690,7 +792,7 @@ const TAGS = {
   'missed-value': { t: 'Missing value', tip: 'Bet your strong hands; checking lets opponents see free cards.' },
   'bad-bluff': { t: 'Low-equity bluffs', tip: 'Bluff less with hands that have little chance to improve.' },
   'thin-raise': { t: 'Raising marginal hands', tip: 'Raise strong hands and good draws; call or fold the middle.' },
-  'sizing': { t: 'Bet sizing', tip: 'Open to 2.5–3 bb and bet 33–100% of the pot.' },
+  'sizing': { t: 'Bet sizing', tip: 'Use the standard open size for your table and bet 33–100% of the pot.' },
   'bad-allin': { t: 'Risky all-ins', tip: 'Make sure your hand is ahead of the range that calls.' },
 };
 const pctS = x => Math.round(x * 100) + '%';
@@ -706,16 +808,17 @@ function gradePre(s, d) {
   const key = classKey(s.hole[0], s.hole[1]);
   const hs = `${key} is about the top ${pctS(Math.max(pct, 0.01))} of hands.`;
   const R = (g, title, detail, tag, best) => ({ g, title, detail, tag: g === 'good' ? null : tag, best: g === 'good' ? null : best });
+  const C = lvOf(s.lv).coach, M = v => money(v, s.unit);
   const bbs = v => Math.round(v / s.bb * 10) / 10;
   const maxTo = s.stack + s.bet;
-  const openTo = Math.min(maxTo, r5((2.5 + s.limpers) * s.bb));
+  const openTo = Math.min(maxTo, r5((C.openBB + s.limpers) * s.bb));
   const committed = s.toCall >= 0.35 * maxTo || (d.type === 'raise' && d.to >= 0.6 * maxTo && s.lvl >= 1);
   if (s.lvl === 0) {
     if (s.isBB && s.toCall === 0) {
-      const isoTo = Math.min(maxTo, r5((3 + s.limpers) * s.bb));
-      if (d.type === 'fold') return R('bad', 'Folded when you could check', 'You could see the flop for free.', 'tight-fold', pct <= 0.08 ? `Raise to ${isoTo}.` : 'Check.');
+      const isoTo = Math.min(maxTo, r5((C.openBB + 0.5 + s.limpers) * s.bb));
+      if (d.type === 'fold') return R('bad', 'Folded when you could check', 'You could see the flop for free.', 'tight-fold', pct <= 0.08 ? `Raise to ${M(isoTo)}.` : 'Check.');
       if (d.type === 'raise') return pct <= 0.2 ? R('good', 'Good raise from the big blind', hs + ' Punishing limpers with strong hands builds a pot you are favored in.') : R('ok', 'Loose raise from the big blind', hs + ' You will be out of position with a weak hand.', 'loose-open', 'Check and see the flop for free.');
-      return pct <= 0.08 ? R('ok', 'Check is fine, raise is better', hs + ' A hand this strong wants a bigger pot.', 'missed-value', `Raise to ${isoTo}.`) : R('good', 'Free flop', 'Checking your option with this hand is standard.');
+      return pct <= 0.08 ? R('ok', 'Check is fine, raise is better', hs + ' A hand this strong wants a bigger pot.', 'missed-value', `Raise to ${M(isoTo)}.`) : R('good', 'Free flop', 'Checking your option with this hand is standard.');
     }
     let T = OPEN_PCT[s.pos] || 0.2; if (s.limpers > 0) T *= 0.75;
     const where = s.limpers ? `after ${s.limpers} limper${s.limpers > 1 ? 's' : ''}` : `from ${s.pos}`;
@@ -723,20 +826,20 @@ function gradePre(s, d) {
       const size = bbs(d.to);
       if (d.to >= maxTo && maxTo <= 15 * s.bb) return gradeAllInPre(s, d, hs, R); // short-stack open shove
       if (pct <= T) {
-        const target = 2.5 + s.limpers;
-        if (!committed && (size < 2 || size > target + 2.5)) return R('ok', 'Right hand, odd sizing', `${hs} Raising is correct, but ${size} bb is ${size < 2 ? 'too small' : 'too big'}.`, 'sizing', `Raise to ${openTo} (${target} bb).`);
+        const target = C.openBB + s.limpers, low = Math.max(2, target - 1.5);
+        if (!committed && (size < low || size > target + 2.5)) return R('ok', 'Right hand, odd sizing', `${hs} Raising is correct, but ${size} bb is ${size < low ? 'too small' : 'too big'}.${C.sizeNote ? ' ' + C.sizeNote : ''}`, 'sizing', `Raise to ${M(openTo)} (${target} bb).`);
         return R('good', `Standard raise ${where}`, `${hs} That is inside a normal raising range (about top ${pctS(T)}).`);
       }
       if (pct <= T * 1.5) return R('ok', `Loose raise ${where}`, `${hs} A standard range ${where} is about the top ${pctS(T)}.`, 'loose-open', 'Fold.');
       return R('bad', `Too weak to raise ${where}`, `${hs} A standard range ${where} is about the top ${pctS(T)}.`, 'loose-open', 'Fold.');
     }
     if (d.type === 'call') {
-      if (pct <= T) return R('ok', 'Raise instead of limping', `${hs} Limping gives up the initiative and lets the blinds in cheaply.`, 'limp', `Raise to ${openTo}.`);
+      if (pct <= T) return R('ok', 'Raise instead of limping', `${hs} Limping gives up the initiative and lets the blinds in cheaply.`, 'limp', `Raise to ${M(openTo)}.`);
       if (s.pos === 'SB' && pct <= 0.55) return R('ok', 'Marginal completion', `${hs} You will play the hand out of position.`, 'limp', 'Fold.');
       return R('bad', 'Too weak to play', `${hs} Limping weak hands loses chips over time.`, 'limp', 'Fold.');
     }
-    if (pct <= T * 0.5) return R('bad', 'Folded a strong hand', `${hs} This is a clear raise ${where}.`, 'tight-fold', `Raise to ${openTo}.`);
-    if (pct <= T) return R('ok', 'Tight fold', `${hs} This hand is in a standard raising range ${where} (top ${pctS(T)}).`, 'tight-fold', `Raise to ${openTo}.`);
+    if (pct <= T * 0.5) return R('bad', 'Folded a strong hand', `${hs} This is a clear raise ${where}.`, 'tight-fold', `Raise to ${M(openTo)}.`);
+    if (pct <= T) return R('ok', 'Tight fold', `${hs} This hand is in a standard raising range ${where} (top ${pctS(T)}).`, 'tight-fold', `Raise to ${M(openTo)}.`);
     return R('good', 'Correct fold', `${hs} Outside a profitable range ${where}.`);
   }
   if (committed) return gradeAllInPre(s, d, hs, R);
@@ -748,13 +851,14 @@ function gradePre(s, d) {
     else if (s.ip) Tc = 0.15;
     else Tc = 0.10;
     if (s.opps.length > 2) Tc += 0.02;
-  }
+    Tc += C.callAdj1; // deep, passive opponents pay off when you hit: speculative calls gain value
+  } else Tc *= C.call3Mul; // re-raises at softer tables are mostly premium hands
   const reTo = Math.min(maxTo, r5(s.currentBet * (lvl === 1 ? (s.ip ? 3 : 3.5) : 2.3)));
-  const reTxt = reTo >= maxTo ? 'Re-raise all-in.' : `Re-raise to ${reTo}.`;
+  const reTxt = reTo >= maxTo ? 'Re-raise all-in.' : `Re-raise to ${M(reTo)}.`;
   const facing = lvl === 1 ? 'a raise' : lvl === 2 ? 'a re-raise' : 'a 4-bet';
   if (d.type === 'raise') {
     if (pct <= T3) return R('good', `Good re-raise vs ${facing}`, `${hs} Strong enough to raise for value.`);
-    if (pct <= Tc) return R('ok', `Light re-raise vs ${facing}`, `${hs} Save re-raises mostly for the top ${pctS(T3)}.`, 'loose-3bet', `Call ${s.toCall}.`);
+    if (pct <= Tc) return R('ok', `Light re-raise vs ${facing}`, `${hs} Save re-raises mostly for the top ${pctS(T3)}.`, 'loose-3bet', `Call ${M(s.toCall)}.`);
     return R('bad', `Too weak to re-raise vs ${facing}`, hs, 'loose-3bet', 'Fold.');
   }
   if (lvl === 1 && s.isBB && s.limpers === 0 && (d.type === 'call' || d.type === 'fold') && pct > T3) return gradeBBDefend(s, d, hs, R);
@@ -765,14 +869,15 @@ function gradePre(s, d) {
     return R('bad', `Too weak to call ${facing}`, `${hs} A normal calling range here is about the top ${pctS(Tc)}.`, 'loose-call-pre', 'Fold.');
   }
   if (pct <= T3) return R('bad', 'Folded a premium hand', hs, 'tight-fold', reTxt);
-  if (pct <= Tc * 0.6) return R('ok', 'Tight fold', `${hs} This hand can call ${facing} here.`, 'tight-fold', `Call ${s.toCall}.`);
+  if (pct <= Tc * 0.6) return R('ok', 'Tight fold', `${hs} This hand can call ${facing} here.`, 'tight-fold', `Call ${M(s.toCall)}.`);
   return R('good', 'Correct fold', `${hs} Too weak to continue vs ${facing}.`);
 }
 
 // Big blind vs a single raise: price + raiser's position. Equity vs the raiser's opening range,
 // discounted for playing out of position, compared with the pot odds.
 function gradeBBDefend(s, d, hs, R) {
-  const openW = OPEN_PCT[s.raiserPos] || 0.25;
+  const C = lvOf(s.lv).coach, M = v => money(v, s.unit);
+  const openW = Math.min(0.8, (OPEN_PCT[s.raiserPos] || 0.25) * C.openW);
   const callers = Math.max(0, s.opps.filter(o => !((o.lo || 0) === 0 && o.hi >= 1)).length - 1);
   const need = s.toCall / (s.pot + s.toCall);
   const E = equity(s.hole, [], [{ lo: 0, hi: openW }].concat(Array.from({ length: callers }, () => ({ lo: 0.03, hi: 0.3 }))), 2000);
@@ -781,15 +886,15 @@ function gradeBBDefend(s, d, hs, R) {
   const real = pair ? 0.8 : suited ? 0.85 : 0.72; // share of equity you keep out of position
   const eff = E * real, edge = eff - need;
   const who = s.raiserPos ? `a ${s.raiserPos} raise` : 'a raise';
-  const detail = `${hs} You pay ${s.toCall} to win ${s.pot}, so you need ${pctS(need)}. Vs ${who} (top ${pctS(openW)} of hands) you have ${pctS(E)} equity, about ${pctS(eff)} after playing out of position.`;
+  const detail = `${hs} You pay ${M(s.toCall)} to win ${M(s.pot)}, so you need ${pctS(need)}. Vs ${who} (top ${pctS(openW)} of hands) you have ${pctS(E)} equity, about ${pctS(eff)} after playing out of position.`;
   const info = { equity: E, need };
   if (d.type === 'call') {
     if (edge >= 0) return Object.assign(R('good', 'Good blind defense', detail), info);
     if (edge >= -0.04) return Object.assign(R('ok', 'Borderline blind defense', detail + ' Calling or folding are both fine.', 'loose-call-pre', 'Fold.'), info);
     return Object.assign(R('bad', 'Too weak to defend', detail, 'loose-call-pre', 'Fold.'), info);
   }
-  if (edge > 0.05) return Object.assign(R('bad', 'Folded a clear defend', detail, 'tight-fold', `Call ${s.toCall}.`), info);
-  if (edge > 0) return Object.assign(R('ok', 'Tight fold', detail + ' Calling was slightly better.', 'tight-fold', `Call ${s.toCall}.`), info);
+  if (edge > 0.05) return Object.assign(R('bad', 'Folded a clear defend', detail, 'tight-fold', `Call ${M(s.toCall)}.`), info);
+  if (edge > 0) return Object.assign(R('ok', 'Tight fold', detail + ' Calling was slightly better.', 'tight-fold', `Call ${M(s.toCall)}.`), info);
   return Object.assign(R('good', 'Correct fold', detail), info);
 }
 
@@ -798,6 +903,7 @@ function gradeBBDefend(s, d, hs, R) {
 const unread = o => (o.lo || 0) === 0 && o.hi >= 1; // has not acted yet this hand (blinds, players behind)
 function shoveCallPct(depthBB) { return depthBB <= 8 ? 0.25 : depthBB <= 12 ? 0.16 : depthBB <= 20 ? 0.09 : 0.04; }
 function gradeAllInPre(s, d, hs, R) {
+  const C = lvOf(s.lv).coach, M = v => money(v, s.unit);
   const maxTo = s.stack + s.bet;
   const bbs = v => Math.round(v / s.bb * 10) / 10;
   const actors = s.opps.filter(o => !unread(o));
@@ -819,7 +925,7 @@ function gradeAllInPre(s, d, hs, R) {
   }
   // Shove
   const depth = bbs(maxTo);
-  const base = shoveCallPct(depth);
+  const base = Math.min(0.6, shoveCallPct(depth) * C.shoveCall); // softer tables call shoves wider
   let pFold = 1, caller = null, cBest = -1;
   for (const o of s.opps) {
     const top = unread(o) ? base * 0.6 : Math.min(o.hi, base); // hands that call the shove
@@ -836,8 +942,8 @@ function gradeAllInPre(s, d, hs, R) {
   const E = equity(s.hole, [], [{ lo: 0, hi: caller.top }], 2000);
   const need = heroRisk / potCalled;
   const ev = pFold * s.pot + (1 - pFold) * (E * potCalled - heroRisk);
-  const evTxt = `${ev >= 0 ? '+' : '−'}${Math.round(Math.abs(ev))}`;
-  const detail = `${hs} At ${depth} bb, they fold about ${pctS(pFold)} of the time. When called (top ${pctS(caller.top)} of hands) your equity is ${pctS(E)}; you need ${pctS(need)}. Shoving earns about ${evTxt} chips vs folding.`;
+  const evTxt = `${ev >= 0 ? '+' : '−'}${M(Math.abs(ev))}`;
+  const detail = `${hs} At ${depth} bb, they fold about ${pctS(pFold)} of the time. When called (top ${pctS(caller.top)} of hands) your equity is ${pctS(E)}; you need ${pctS(need)}. Shoving earns about ${evTxt} vs folding.`;
   const info = { equity: E, need };
   if (ev >= 0) return Object.assign(R('good', depth <= 15 ? 'Good short-stack all-in' : 'Good all-in', detail), info);
   if (ev >= -0.3 * s.bb) return Object.assign(R('ok', 'Marginal all-in', detail, 'bad-allin', 'Fold.'), info);
@@ -845,7 +951,8 @@ function gradeAllInPre(s, d, hs, R) {
 }
 
 function gradePost(s, d) {
-  const E = equity(s.hole, s.board, s.opps.map(o => ({ lo: o.lo, hi: o.hi, aggr: o.aggr })), 2000);
+  const C = lvOf(s.lv).coach, M = v => money(v, s.unit);
+  const E = equity(s.hole, s.board, s.opps.map(o => ({ lo: o.lo, hi: o.hi, aggr: o.aggr, read: o.read })), 2000);
   const hsc = evalHand(s.hole.concat(s.board)), hcat = catOf(hsc);
   const bcat = s.board.length >= 5 ? catOf(evalHand(s.board)) : boardCat(s.board);
   const draw = hasDraw(s.hole, s.board);
@@ -861,11 +968,12 @@ function gradePost(s, d) {
   const river = s.street === 'river';
   const hu = s.opps.length === 1;
   const maxTo = s.stack + s.bet;
-  const betTo = Math.min(maxTo, r5(s.bet + 0.6 * s.pot));
-  const betTxt = betTo >= maxTo ? 'Bet all-in.' : `Bet about ${betTo} (60% of the pot).`;
+  const betTo = Math.min(maxTo, r5(s.bet + C.betFrac * s.pot));
+  const betTxt = betTo >= maxTo ? 'Bet all-in.' : `Bet about ${M(betTo)} (${Math.round(C.betFrac * 100)}% of the pot).`;
   const raiseTo = Math.min(maxTo, r5(s.currentBet + 0.75 * (s.pot + s.toCall)));
-  const raiseTxt = raiseTo >= maxTo ? 'Raise all-in.' : `Raise to about ${raiseTo}.`;
-  const callTxt = `Call ${s.toCall}.`;
+  const raiseTxt = raiseTo >= maxTo ? 'Raise all-in.' : `Raise to about ${M(raiseTo)}.`;
+  const bigBet = s.toCall >= 0.6 * Math.max(s.pot - s.toCall, 1);
+  const callTxt = `Call ${M(s.toCall)}.`;
   if (s.toCall > 0) {
     const margin = river ? 0 : 0.05;
     if (d.type === 'fold') {
@@ -874,8 +982,9 @@ function gradePost(s, d) {
       return R('good', 'Good fold', 'You did not have the odds to continue.');
     }
     if (d.type === 'call') {
-      if (E < need - 0.10 - margin) return R('bad', 'Call without the odds', 'This call loses chips over time.', 'bad-call', 'Fold.');
-      if (E < need - margin) return R('ok', 'Slightly loose call', 'This call is a small loser over time.', 'bad-call', 'Fold.');
+      const note = bigBet && C.bigBet ? ' ' + C.bigBet : '';
+      if (E < need - 0.10 - margin) return R('bad', 'Call without the odds', 'This call loses chips over time.' + note, 'bad-call', 'Fold.');
+      if (E < need - margin) return R('ok', 'Slightly loose call', 'This call is a small loser over time.' + note, 'bad-call', 'Fold.');
       if (E > 0.7 && !river) return R('ok', 'Raise for value', 'You are well ahead; raising builds the pot and charges draws.', 'missed-value', raiseTxt);
       return R('good', 'Good call', 'You had the odds to continue.');
     }
@@ -884,27 +993,40 @@ function gradePost(s, d) {
     if (E >= need) return R('ok', 'Thin raise', 'Raising mostly gets called by better hands.', 'thin-raise', callTxt);
     return R('bad', 'Risky raise', 'Low equity and little chance to improve.', river ? 'bad-bluff' : 'thin-raise', 'Fold.');
   }
-  if (d.type === 'fold') return R('bad', 'Folded when you could check', 'Checking was free.', 'over-fold', E >= 0.72 ? betTxt : 'Check.');
+  if (d.type === 'fold') return R('bad', 'Folded when you could check', 'Checking was free.', 'over-fold', E >= C.missE ? betTxt : 'Check.');
   const frac = d.type === 'raise' ? (d.to - s.bet) / Math.max(s.pot, 1) : 0;
   if (d.type === 'check') {
-    if (E >= 0.72) return R('ok', 'Missed a value bet', 'Checking a strong hand gives free cards and wins less.', 'missed-value', betTxt);
+    if (E >= C.missE) return R('ok', 'Missed a value bet', 'Checking a strong hand gives free cards and wins less.' + (C.valueNote ? ' ' + C.valueNote : ''), 'missed-value', betTxt);
     return R('good', 'Good check', E >= 0.5 ? 'Pot control with a medium-strength hand is fine.' : 'No reason to put chips in here.');
   }
   const sizeNote = frac < 0.25 ? 'Your bet was very small.' : frac > 1.5 ? 'Your bet was very large.' : '';
-  if (E >= 0.55) return sizeNote && frac > 1.5 && E < 0.75 ? R('ok', 'Good bet, oversized', sizeNote, 'sizing', betTxt) : R('good', 'Good value bet', sizeNote);
+  if (E >= C.valueE) {
+    if (sizeNote && frac > 1.5 && E < 0.75) return R('ok', 'Good bet, oversized', sizeNote, 'sizing', betTxt);
+    if (E < 0.55) return R('good', 'Good thin value bet', 'Players at this level call with worse hands. ' + sizeNote);
+    return R('good', 'Good value bet', sizeNote);
+  }
   if (!river && (draw || E >= 0.3) && hu) return R('good', s.pfa && s.street === 'flop' ? 'Good continuation bet' : 'Good semi-bluff', 'You have equity to improve if called. ' + sizeNote);
-  if (!river && s.pfa && s.street === 'flop' && hu) return R('good', 'Reasonable continuation bet', 'As the preflop raiser, betting heads-up often wins the pot. ' + sizeNote);
-  if (river && E < 0.3) return R(hu ? 'ok' : 'bad', 'River bluff', hu ? 'A bluff can work heads-up, but only with a believable story.' : 'Bluffing into multiple players rarely works.', 'bad-bluff', 'Check.');
-  if (E < 0.3) return R(hu ? 'ok' : 'bad', 'Low-equity bet', hu ? 'Little chance to improve if called.' : 'Betting weak hands into several players loses chips.', 'bad-bluff', 'Check.');
+  if (!river && s.pfa && s.street === 'flop' && hu) {
+    if (C.bluff === 'low') return R('ok', 'Continuation bet into a caller', 'With almost no equity, this rarely wins: players at this level seldom fold the flop. ' + sizeNote, 'bad-bluff', 'Check.');
+    return R('good', 'Reasonable continuation bet', 'As the preflop raiser, betting heads-up often wins the pot. ' + sizeNote);
+  }
+  if (river && E < 0.3) {
+    if (C.bluff === 'low') return R('bad', 'River bluff', C.bluffNote, 'bad-bluff', 'Check.');
+    return R(hu ? 'ok' : 'bad', 'River bluff', (hu ? 'A bluff can work heads-up, but only with a believable story.' : 'Bluffing into multiple players rarely works.') + (C.bluffNote ? ' ' + C.bluffNote : ''), 'bad-bluff', 'Check.');
+  }
+  if (E < 0.3) return R(hu && C.bluff !== 'low' ? 'ok' : 'bad', 'Low-equity bet', (hu ? 'Little chance to improve if called.' : 'Betting weak hands into several players loses chips.') + (C.bluffNote ? ' ' + C.bluffNote : ''), 'bad-bluff', 'Check.');
   return R('ok', 'Marginal bet', 'Medium-strength hands do better checking.', 'thin-raise', 'Check.');
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { evalHand, handName, handPct, classKey, equity, newGame, startHand, act, legal, botDecide, heroSnapshot, analyzeDecision, potTotal, cardStr, STYLES, TAGS, PCT, CLASS_PCT };
+if (typeof module !== 'undefined' && module.exports) module.exports = { evalHand, handName, handPct, classKey, equity, newGame, startHand, act, legal, botDecide, heroSnapshot, analyzeDecision, potTotal, cardStr, STYLES, TAGS, PCT, CLASS_PCT, LEVELS, lvOf, money };
 
 </script>
 <script>
 // ================= UI =================
-const CFG = { stack: 600, bb: 10, sb: 5 };
+const LEVEL_KEY = 'hc_level';
+let savedLevel = null; try { savedLevel = localStorage.getItem(LEVEL_KEY); } catch (e) { }
+let LV = LEVELS[savedLevel] || LEVELS.medium; // current table level
+const BB_UNITS = 10; // every level is 10 chip units per big blind
 const SEAT_POS = [[50, 85], [12, 64], [12, 29], [50, 9], [88, 29], [88, 64]];
 const CENTER = [50, 47];
 const BOT_DELAY = 1150;
@@ -912,8 +1034,9 @@ const DEALER_POS = [[33, 76], [27, 73], [27, 21], [63, 20], [73, 21], [73, 73]];
 const AV_COLORS = ['#7a4cc2', '#d0573b', '#2d8fbf', '#3aa36a', '#c4428c', '#b8862b'];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fmt = n => n.toLocaleString('en-US');
-const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+const fmt = (n, u) => money(n, u == null ? LV.unit : u); // all amounts show as dollars at the table's stakes
+const sgn = (n, u) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), u);
+const U = h => lvOf(h && h.lvl).unit; // a saved hand's dollar unit
 
 let G = null, session = null, heroDecs = [], fast = false, timer = null, autoTimer = null, raiseOpen = false, raiseTo = 0;
 let paused = false, pending = false, lastAct = {}, winFx = null;
@@ -1009,7 +1132,7 @@ function recordAct(p, e) { lastAct[p.id] = e; actStamp[p.id] = now(); feedText =
 function initials(n) { return n === 'You' ? 'YOU' : n.replace(/[^A-Za-z ]/g, '').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || n[0]; }
 function actLabel(e) {
   if (!e) return '';
-  switch (e.a) { case 'fold': return 'FOLD'; case 'check': return 'CHECK'; case 'call': return 'CALL ' + e.v; case 'bet': return 'BET ' + e.v; case 'raise': return 'RAISE ' + e.v; case 'allin': return 'ALL-IN'; default: return ''; }
+  switch (e.a) { case 'fold': return 'FOLD'; case 'check': return 'CHECK'; case 'call': return 'CALL ' + fmt(e.v); case 'bet': return 'BET ' + fmt(e.v); case 'raise': return 'RAISE ' + fmt(e.v); case 'allin': return 'ALL-IN'; default: return ''; }
 }
 
 function render() {
@@ -1037,7 +1160,7 @@ function render() {
     if (done && G.result.showdown && p.inHand && !p.folded && G.scores && !p.isHero) tag = `<div class="tag hand">${esc(handName(G.scores[i]).split(',')[0])}</div>`;
     else if (lastAct[i] && p.inHand) { const [pc, ps] = animAttr(actStamp[i], 400); tag = `<div class="tag ${lastAct[i].a}${pc ? ' pop' : ''}"${ps}>${actLabel(lastAct[i])}</div>`; }
     const won = winFx && winFx[i] ? `<div class="wonamt">+${fmt(winFx[i])}</div>` : '';
-    const stackTxt = p.out ? 'OUT' : (p.allIn && !done ? 'ALL-IN' : fmt(p.stack));
+    const stackTxt = p.out ? 'SIT OUT' : (p.allIn && !done ? 'ALL-IN' : fmt(p.stack));
     h += `<div class="${cls}" style="left:${x}%;top:${y}%">
       ${p.isHero ? `<div class="cards">${cards}</div>` : ''}
       <div class="av" style="background:radial-gradient(circle at 35% 30%,${AV_COLORS[i]}ee,${AV_COLORS[i]}88 60%,#1a1022)">${initials(p.name)}${p.pos && p.inHand ? `<span class="pos">${p.pos === 'BTN/SB' ? 'BTN' : p.pos}</span>` : ''}${!p.isHero ? `<div class="cards">${cards}</div>` : ''}</div>
@@ -1089,7 +1212,7 @@ function renderControls() {
     const presets = [];
     const add = (lab, v) => { v = Math.round(Math.max(L.minTo, Math.min(L.maxTo, v)) / 5) * 5; v = Math.max(L.minTo, Math.min(L.maxTo, v)); presets.push([lab, v]); };
     add('Min', L.minTo);
-    if (G.street === 'preflop') { add(G.raiseCount ? '3x' : '2.5x', G.currentBet * (G.raiseCount ? 3 : 2.5) + (G.raiseCount ? 0 : G.limpers * G.bb)); add('Pot', hero.bet + L.toCall + (pot + L.toCall)); }
+    if (G.street === 'preflop') { add(G.raiseCount ? '3x' : LV.coach.openBB + 'x', G.currentBet * (G.raiseCount ? 3 : LV.coach.openBB) + (G.raiseCount ? 0 : G.limpers * G.bb)); add('Pot', hero.bet + L.toCall + (pot + L.toCall)); }
     else { add('½ Pot', hero.bet + L.toCall + 0.5 * (pot + L.toCall)); add('¾ Pot', hero.bet + L.toCall + 0.75 * (pot + L.toCall)); add('Pot', hero.bet + L.toCall + (pot + L.toCall)); }
     presets.push(['All-in', L.maxTo]);
     raiseTo = Math.max(L.minTo, Math.min(L.maxTo, raiseTo || L.minTo));
@@ -1119,16 +1242,19 @@ function renderControls() {
   if (L.canRaise) $('aRaise').onclick = () => {
     if (L.minTo >= L.maxTo) return heroAct('raise', L.maxTo);
     raiseOpen = true;
-    raiseTo = G.street === 'preflop' ? (G.raiseCount ? G.currentBet * 3 : Math.round((G.currentBet * 2.5 + G.limpers * G.bb) / 5) * 5) : Math.round((hero.bet + L.toCall + 0.66 * (pot + L.toCall)) / 5) * 5;
+    raiseTo = G.street === 'preflop' ? (G.raiseCount ? G.currentBet * 3 : Math.round((G.currentBet * LV.coach.openBB + G.limpers * G.bb) / 5) * 5) : Math.round((hero.bet + L.toCall + 0.66 * (pot + L.toCall)) / 5) * 5;
     renderControls();
   };
 }
 
 // ---------- Game flow ----------
-function startGame() {
+function startGame(key) {
   clearTimeout(timer); clearInterval(autoTimer);
-  G = newGame(CFG);
-  session = { id: 's' + Date.now(), ts: Date.now() };
+  LV = lvOf(key || LV.key);
+  try { localStorage.setItem(LEVEL_KEY, LV.key); } catch (e) { }
+  G = newGame(LV);
+  $('brand').innerHTML = `HOLD'EM COACH<small>${LV.name} · ${LV.stakes}</small>`;
+  session = { id: 's' + Date.now(), ts: Date.now(), lvl: LV.key };
   sessionHands = [];
   nextHand();
 }
@@ -1138,11 +1264,10 @@ function nextHand() {
   winFx = null; lastAct = {}; raiseOpen = false; fast = false;
   const hero = G.players[0];
   if (hero.stack <= 0) return showBust();
-  const oppsLeft = G.players.filter(p => !p.isHero && !p.out && p.stack > 0).length;
-  if (oppsLeft === 0) return showWin();
   heroDecs = []; G.resultText = ''; handOver = false; streetHold = false;
   boardShown = 0; boardStart = []; holeStart = {}; actStamp = {}; feedText = '';
   startHand(G);
+  if (G.rebuys.length) toast(G.rebuys.map(i => G.players[i].name).join(' & ') + ` bought back in for ${fmt(LV.stack)}`);
   const t0 = now(), n = G.order.length;
   G.order.forEach((id, j) => { holeStart[id] = [t0 + j * 110, t0 + (n + j) * 110]; });
   render();
@@ -1182,7 +1307,7 @@ function keepFolds() { const o = {}; for (const p of G.players) if (p.inHand && 
 
 function heroAct(type, to) {
   if (!G || G.toAct !== 0 || G.street === 'done') return;
-  const snap = G.heroSnap || heroSnapshot(G);
+  const snap = heroSnapshot(G); // fresh: the street may have changed since the last snapshot
   const st = G.street;
   const e = act(G, type, to);
   const dt = e.a === 'allin' ? (type === 'raise' ? 'raise' : 'call') : (e.a === 'bet' ? 'raise' : e.a);
@@ -1219,7 +1344,7 @@ function onHandEnd() {
 }
 
 function heroActText(e) {
-  switch (e.a) { case 'fold': return 'Folded'; case 'check': return 'Checked'; case 'call': return 'Called ' + e.v; case 'bet': return 'Bet ' + e.v; case 'raise': return 'Raised to ' + e.v; case 'allin': return 'All-in (' + e.v + ')'; default: return e.a; }
+  switch (e.a) { case 'fold': return 'Folded'; case 'check': return 'Checked'; case 'call': return 'Called ' + fmt(e.v); case 'bet': return 'Bet ' + fmt(e.v); case 'raise': return 'Raised to ' + fmt(e.v); case 'allin': return 'All-in (' + fmt(e.v) + ')'; default: return e.a; }
 }
 
 function buildRecord(net, winners, best) {
@@ -1230,7 +1355,7 @@ function buildRecord(net, winners, best) {
   else if (G.result.won[0]) result = (winners.length > 1 ? 'Split pot' : 'Won ' + fmt(G.result.won[0])) + (G.result.showdown ? ' with ' + handName(G.scores[0]) : ' — everyone folded');
   else result = `Lost to ${G.players[winners[0]].name}${G.result.showdown ? "'s " + best.toLowerCase() : ''}`;
   return {
-    type: 'hand', id: 'h' + Date.now() + Math.floor(Math.random() * 1000), ts: Date.now(), session: session.id, num: G.handNum,
+    type: 'hand', id: 'h' + Date.now() + Math.floor(Math.random() * 1000), ts: Date.now(), session: session.id, num: G.handNum, lvl: LV.key,
     pos: hero.pos, hole: hero.cards.slice(), board: G.board.slice(), net, result, sd: !!G.result.showdown,
     names: G.players.map(p => p.name), poss: G.players.map(p => p.pos || ''),
     shows: G.result.showdown ? G.players.filter(p => p.inHand && !p.folded && !p.isHero).map(p => ({ i: p.id, c: p.cards.slice(), h: handName(G.scores[p.id]) })) : [],
@@ -1299,24 +1424,22 @@ function modal(html, binds) { $('mbox').innerHTML = html; $('modal').classList.a
 function closeModal() { $('modal').classList.remove('open'); }
 function showBust() {
   renderControls();
-  modal(`<h2>Out of chips</h2><p>Your stack is gone. Rebuy for ${fmt(CFG.stack)} to keep playing at this table.</p>
-    <button class="abtn b-raise" id="mbRebuy">Rebuy ${fmt(CFG.stack)}</button><button class="abtn b-neutral" id="mbRev">Review hands</button>`,
-    { mbRebuy: () => { closeModal(); G.players[0].stack = CFG.stack; session.rebuys = (session.rebuys || 0) + 1; nextHand(); }, mbRev: () => { closeModal(); openReview(); } });
+  modal(`<h2>Out of chips</h2><p>Your stack is gone. Rebuy for ${fmt(LV.stack)} to keep playing at this ${LV.stakes} table.</p>
+    <button class="abtn b-raise" id="mbRebuy">Rebuy ${fmt(LV.stack)}</button><button class="abtn b-neutral" id="mbRev">Review hands</button>`,
+    { mbRebuy: () => { closeModal(); G.players[0].stack = LV.stack; session.rebuys = (session.rebuys || 0) + 1; nextHand(); }, mbRev: () => { closeModal(); openReview(); } });
 }
-function showWin() {
-  modal(`<h2>Table cleared!</h2><p>You knocked out every opponent. Start a new game to bring them all back.</p>
-    <button class="abtn b-raise" id="mbNew">New game</button><button class="abtn b-neutral" id="mbRev">Review hands</button>`,
-    { mbNew: () => { closeModal(); startGame(); }, mbRev: () => { closeModal(); openReview(); } });
-}
-function confirmNew() {
+// Level picker: shown on first launch and for every new game.
+function confirmNew(first) {
   $('menu').classList.remove('open');
-  modal(`<h2>New game?</h2><p>All 5 opponents return and every stack resets to ${fmt(CFG.stack)}. Your hand history is kept.</p>
-    <button class="abtn b-raise" id="mbYes">Start new game</button><button class="abtn b-neutral" id="mbNo">Cancel</button>`,
-    { mbYes: () => { closeModal(); startGame(); }, mbNo: closeModal });
+  const btn = k => { const v = LEVELS[k]; return `<button class="lvbtn${v.key === LV.key && !first ? ' on' : ''}" id="lv_${k}"><span class="t">${v.name} <b>${v.stakes}</b></span><span class="s">${fmt(v.stack, v.unit)} buy-in · ${esc(v.blurb)}</span></button>`; };
+  const binds = {}; Object.keys(LEVELS).forEach(k => binds['lv_' + k] = () => { closeModal(); startGame(k); });
+  if (!first) binds.mbNo = closeModal;
+  modal(`<h2>${first ? 'Choose your table' : 'New game'}</h2><p>Every player starts with 100 big blinds.${first ? '' : ' Your hand history is kept.'}</p>
+    ${['easy', 'medium', 'hard'].map(btn).join('')}${first ? '' : '<button class="abtn b-neutral" id="mbNo">Cancel</button>'}`, binds);
 }
 function showRules() {
   $('menu').classList.remove('open');
-  modal(`<h2>How it works</h2><p style="text-align:left">Play No-Limit Hold'em against 5 computer players, each with their own style. Every hand is recorded.<br><br>Tap <b>Review</b> any time to see each of your decisions graded <span style="color:var(--good)">good</span>, <span style="color:var(--ok)">questionable</span> or <span style="color:var(--bad)">mistake</span>, with a short explanation.<br><br>Opponents who bust are out until you start a new game. If you bust, tap Rebuy.<br><br>History is saved on this phone. Use <b>Back up history</b> in the menu to save a copy to Files or iCloud, and <b>Restore from backup</b> to load it back.</p>
+  modal(`<h2>How it works</h2><p style="text-align:left">Play 6-max No-Limit Hold'em against 5 computer players, each with their own style. Every hand is recorded.<br><br>Tap <b>Review</b> any time to see each of your decisions graded <span style="color:var(--good)">good</span>, <span style="color:var(--ok)">questionable</span> or <span style="color:var(--bad)">mistake</span>, with a short explanation.<br><br>Pick a table level when you start a new game: <b>Easy</b> ($0.50/$1) plays like a loose, passive low-stakes game, <b>Medium</b> ($2/$5) mixes tight players and loose callers, and <b>Hard</b> ($5/$10) is mostly solid, aggressive regulars. Coaching adjusts to how each level plays.<br><br>Opponents who bust sit out a few hands, then buy back in. If you bust, tap Rebuy.<br><br>History is saved on this phone. Use <b>Back up history</b> in the menu to save a copy to Files or iCloud, and <b>Restore from backup</b> to load it back.</p>
     <button class="abtn b-raise" id="mbOk">Got it</button>`, { mbOk: closeModal });
 }
 function updateMenuInfo() {
@@ -1326,9 +1449,9 @@ function updateMenuInfo() {
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 2600); }
 
 // ---------- Review ----------
-let revTab = 'session', revView = null; // revView: {type:'hand', rec} | {type:'session', id}
+let revTab = 'session', revView = null, histLv = null; // revView: {type:'hand', rec} | {type:'session', id}
 function openReview() {
-  paused = true; revView = null; revTab = 'session';
+  paused = true; revView = null; revTab = 'session'; histLv = null;
   $('review').classList.add('open'); renderReview();
 }
 function closeReview() {
@@ -1344,7 +1467,7 @@ function stats(hands) {
   const tot = d.length || 1;
   const tags = {}; d.forEach(x => { if (x.tag && x.g !== 'good') tags[x.tag] = (tags[x.tag] || 0) + (x.g === 'bad' ? 2 : 1); });
   const vpip = n ? hands.filter(h => h.vpip).length / n : 0, pfr = n ? hands.filter(h => h.pfr).length / n : 0;
-  return { n, net, g, nd: d.length, score: d.length ? Math.round(100 * (g.good + 0.5 * g.ok) / tot) : null, tags, vpip, pfr, bb100: n ? Math.round(net / CFG.bb / n * 100) : 0 };
+  return { n, net, g, nd: d.length, score: d.length ? Math.round(100 * (g.good + 0.5 * g.ok) / tot) : null, tags, vpip, pfr, bb100: n ? Math.round(net / BB_UNITS / n * 100) : 0 };
 }
 function summaryHTML(hands, title) {
   const S = stats(hands);
@@ -1353,7 +1476,7 @@ function summaryHTML(hands, title) {
   const w = k => S.nd ? (S.g[k] / S.nd * 100) : 0;
   return `<div class="grid">
     <div class="stat"><div class="k">Hands</div><div class="v">${S.n}</div><div class="sub">${S.nd} decisions graded</div></div>
-    <div class="stat"><div class="k">Net chips</div><div class="v ${S.net >= 0 ? 'pos-c' : 'neg-c'}">${sgn(S.net)}</div><div class="sub">${S.bb100 >= 0 ? '+' : ''}${S.bb100} bb / 100 hands</div></div>
+    <div class="stat"><div class="k">Net</div><div class="v ${S.net >= 0 ? 'pos-c' : 'neg-c'}">${sgn(S.net, U(hands[0]))}</div><div class="sub">${S.bb100 >= 0 ? '+' : ''}${S.bb100} bb / 100 hands</div></div>
     <div class="stat"><div class="k">Decision score</div><div class="v">${S.score == null ? '—' : S.score}</div><div class="sub">out of 100</div></div>
     <div class="stat"><div class="k">VPIP / PFR</div><div class="v">${Math.round(S.vpip * 100)}<span style="color:var(--muted)">/</span>${Math.round(S.pfr * 100)}</div><div class="sub">target ≈ 22 / 18</div></div>
   </div>
@@ -1366,7 +1489,7 @@ function handRow(h) {
   const dots = (h.dec || []).map(d => `<i class="dot g-${d.g}"></i>`).join('') || '<span style="font-size:11px;color:var(--muted)">grading…</span>';
   return `<button class="hrow" data-id="${h.id}"><span class="num">#${h.num}</span><span class="mini">${cardHTML(h.hole[0], 'xs')}${cardHTML(h.hole[1], 'xs')}</span>
     <span class="mid"><div class="t1">${esc(h.pos || '')} · ${esc(h.result)}</div><div class="dots">${dots}</div></span>
-    <span class="net ${h.net > 0 ? 'pos-c' : h.net < 0 ? 'neg-c' : ''}">${h.net ? sgn(h.net) : '0'}</span></button>`;
+    <span class="net ${h.net > 0 ? 'pos-c' : h.net < 0 ? 'neg-c' : ''}">${h.net ? sgn(h.net, U(h)) : '$0'}</span></button>`;
 }
 function bindRows(list) {
   $('revBody').querySelectorAll('.hrow').forEach(b => b.onclick = () => {
@@ -1390,25 +1513,28 @@ function renderReview() {
     body.innerHTML = summaryHTML(sessionHands) + (sessionHands.length ? `<h3>Hands · tap for coaching</h3>` + sessionHands.map(handRow).join('') : '');
     bindRows(sessionHands);
   } else {
-    const hs = Store.hands;
     if (!Store.ready) { body.innerHTML = '<div class="empty">Loading your history…</div>'; return; }
+    histLv = histLv || LV.key;
+    const hs = Store.hands.filter(h => lvOf(h.lvl).key === histLv); // each level's results kept separate
+    const lvTabs = `<div class="lvtabs">${Object.values(LEVELS).map(v => `<button class="tab${v.key === histLv ? ' on' : ''}" data-lv="${v.key}">${v.name} ${v.stakes}</button>`).join('')}</div>`;
     const sess = {}; hs.forEach(h => { (sess[h.session] = sess[h.session] || []).push(h); });
     const list = Object.entries(sess).map(([id, a]) => ({ id, a, ts: Math.min(...a.map(h => h.ts)), S: stats(a) })).sort((x, y) => y.ts - x.ts);
     const trend = list.slice(0, 12).reverse();
-    body.innerHTML = summaryHTML(hs) +
+    body.innerHTML = lvTabs + summaryHTML(hs) +
       (trend.length > 1 ? `<h3>Decision score by game</h3><div class="trend">${trend.map(s => `<div class="b"><i style="height:${s.S.score || 0}%;background:${(s.S.score || 0) >= 80 ? 'var(--good)' : (s.S.score || 0) >= 60 ? 'var(--ok)' : 'var(--bad)'}"></i><span>${s.S.score ?? '–'}</span></div>`).join('')}</div>` : '') +
-      (list.length ? `<h3>Games</h3>` + list.map(s => `<button class="hrow" data-s="${s.id}"><span class="mid"><div class="t1">${new Date(s.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${new Date(s.ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</div><div class="dots" style="font-size:12px;color:var(--muted)">${s.S.n} hands · score ${s.S.score ?? '—'}</div></span><span class="net ${s.S.net > 0 ? 'pos-c' : s.S.net < 0 ? 'neg-c' : ''}">${sgn(s.S.net) || '0'}</span></button>`).join('') : '') +
-      `<div class="note">Saved on this device · last ${Math.min(hs.length, MAX_HANDS)} hands · back up from the ⋯ menu</div>`;
+      (list.length ? `<h3>Games</h3>` + list.map(s => `<button class="hrow" data-s="${s.id}"><span class="mid"><div class="t1">${new Date(s.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${new Date(s.ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</div><div class="dots" style="font-size:12px;color:var(--muted)">${s.S.n} hands · score ${s.S.score ?? '—'}</div></span><span class="net ${s.S.net > 0 ? 'pos-c' : s.S.net < 0 ? 'neg-c' : ''}">${sgn(s.S.net, U(s.a[0]))}</span></button>`).join('') : '') +
+      `<div class="note">Saved on this device · last ${Math.min(Store.hands.length, MAX_HANDS)} hands · back up from the ⋯ menu</div>`;
+    body.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => { histLv = b.dataset.lv; renderReview(); });
     body.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { revView = { type: 'session', id: b.dataset.s }; renderReview(); body.scrollTop = 0; });
   }
 }
 function handDetail(h) {
-  const names = h.names, me = 0;
+  const names = h.names, me = 0, u = U(h), lv = lvOf(h.lvl);
   const streets = [['P', 'Preflop', 0], ['F', 'Flop', 3], ['T', 'Turn', 4], ['R', 'River', 5]];
   const decs = (h.dec || []).slice();
   let out = `<div class="dhead"><div class="mini">${cardHTML(h.hole[0], 'big')}${cardHTML(h.hole[1], 'big')}</div>
-    <div style="flex:1"><div style="font-family:'Barlow Condensed';font-weight:800;font-size:22px" class="${h.net > 0 ? 'pos-c' : h.net < 0 ? 'neg-c' : ''}">${h.net ? sgn(h.net) : '±0'} chips</div>
-    <div class="res">${esc(h.pos || '')} · ${esc(h.result)}</div></div></div>`;
+    <div style="flex:1"><div style="font-family:'Barlow Condensed';font-weight:800;font-size:22px" class="${h.net > 0 ? 'pos-c' : h.net < 0 ? 'neg-c' : ''}">${h.net ? sgn(h.net, u) : '±$0'}</div>
+    <div class="res">${esc(h.pos || '')} · ${esc(h.result)}</div><div class="res" style="color:var(--muted)">${lv.name} · ${lv.stakes}</div></div></div>`;
   const fixes = (h.dec || []).filter(x => x.g !== 'good' && x.best);
   const SN = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
   if (h.dec && h.dec.length) out += `<div class="bestline ${fixes.length ? '' : 'clean'}"><div class="gl">Best line</div>${fixes.length ? fixes.map(x => `<div>${SN[x.st]}: ${esc(x.best)}</div>`).join('') : '<div>You played this hand well.</div>'}</div>`;
@@ -1422,8 +1548,8 @@ function handDetail(h) {
       const who = e.i === me ? 'You' : names[e.i];
       const pos = h.poss[e.i] ? ` <span style="color:var(--muted);font-size:11px">(${h.poss[e.i] === 'BTN/SB' ? 'BTN' : h.poss[e.i]})</span>` : '';
       const txt = e.i === me
-        ? ({ sb: `post the small blind ${e.v}`, bb: `post the big blind ${e.v}`, fold: 'fold', check: 'check', call: `call ${e.v}`, bet: `bet ${e.v}`, raise: `raise to ${e.v}`, allin: `go all-in (${e.v})` }[e.a] || e.a)
-        : ({ sb: `posts the small blind ${e.v}`, bb: `posts the big blind ${e.v}`, fold: 'folds', check: 'checks', call: `calls ${e.v}`, bet: `bets ${e.v}`, raise: `raises to ${e.v}`, allin: `goes all-in (${e.v})` }[e.a] || e.a);
+        ? ({ sb: `post the small blind ${fmt(e.v, u)}`, bb: `post the big blind ${fmt(e.v, u)}`, fold: 'fold', check: 'check', call: `call ${fmt(e.v, u)}`, bet: `bet ${fmt(e.v, u)}`, raise: `raise to ${fmt(e.v, u)}`, allin: `go all-in (${fmt(e.v, u)})` }[e.a] || e.a)
+        : ({ sb: `posts the small blind ${fmt(e.v, u)}`, bb: `posts the big blind ${fmt(e.v, u)}`, fold: 'folds', check: 'checks', call: `calls ${fmt(e.v, u)}`, bet: `bets ${fmt(e.v, u)}`, raise: `raises to ${fmt(e.v, u)}`, allin: `goes all-in (${fmt(e.v, u)})` }[e.a] || e.a);
       out += `<div class="line ${e.i === me ? 'me' : ''}">${esc(who)}${pos} ${txt}</div>`;
       if (e.i === me && !['sb', 'bb'].includes(e.a)) {
         const d = decs.find(x => x.st === st[code] && !x._used);
@@ -1447,12 +1573,12 @@ $('revBack').onclick = () => { if (revView && revView.back) revView = revView.ba
 $('revTabs').querySelectorAll('.tab').forEach(t => t.onclick = () => setTab(t.dataset.t));
 $('btnMenu').onclick = e => { e.stopPropagation(); updateMenuInfo(); $('menu').classList.toggle('open'); };
 document.addEventListener('click', e => { if (!$('menu').contains(e.target)) $('menu').classList.remove('open'); });
-$('mNew').onclick = confirmNew; $('mRules').onclick = showRules;
+$('mNew').onclick = () => confirmNew(false); $('mRules').onclick = showRules;
 $('mExport').onclick = exportBackup;
 $('mImport').onclick = () => { $('menu').classList.remove('open'); $('importFile').value = ''; $('importFile').click(); };
 $('importFile').onchange = e => importBackup(e.target.files[0]);
 Store.init();
-startGame();
+if (LEVELS[savedLevel]) startGame(savedLevel); else confirmNew(true);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 
 </script>
